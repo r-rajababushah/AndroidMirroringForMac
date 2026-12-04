@@ -16,10 +16,10 @@
 - [x] Compile (`swift build`) and pass Phase 1 unit tests (`swift test`)
 
 ## Phase 2 — Wireless Discovery, Pairing & Recovery
-- [ ] Implement `DeviceDiscoveryManager` (`NWBrowser` mDNS + `adb mdns services`)
-- [ ] Implement `DevicePairingManager` (pairing code, manual IP:port, USB-to-WiFi, multi-device persistence)
-- [ ] Implement `ConnectionManager` & `SessionManager` (auto-reconnect, Mac sleep/wake, Wi-Fi transitions, timeout, cancellation)
-- [ ] Implement Onboarding wizard & Dependency checker UI
+- [x] Implement `DeviceDiscoveryManager` (`NWBrowser` mDNS + `adb mdns services`)
+- [x] Implement `DevicePairingManager` (pairing code, manual IP:port, USB-to-WiFi, multi-device persistence)
+- [x] Implement `ConnectionManager` & `SessionManager` (auto-reconnect, Mac sleep/wake, Wi-Fi transitions, timeout, cancellation)
+- [x] Implement Onboarding wizard & Dependency checker UI
 
 ## Phase 3 — Native Mirroring Engine & Native macOS UI
 - [ ] Implement `scrcpy v5.0.1` wire protocol (tunnel, demuxer, control serializer, device message parser)

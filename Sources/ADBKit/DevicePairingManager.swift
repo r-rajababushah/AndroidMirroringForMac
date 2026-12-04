@@ -1,0 +1,145 @@
+import Foundation
+import MirroringCore
+
+/// Coordinates Android 11+ wireless code pairing, manual IP:port pairing, USB-to-Wi-Fi transition,
+/// and multi-device persistence.
+public actor DevicePairingManager {
+    private let adb: ADBManager
+    private let diagnostics: DiagnosticsManager
+
+    public init(adb: ADBManager = .shared, diagnostics: DiagnosticsManager = .shared) {
+        self.adb = adb
+        self.diagnostics = diagnostics
+    }
+
+    /// Pairs using Android 11+ Wireless Debugging 6-digit code and connects to either an explicit connection port
+    /// or the automatically discovered `_adb-tls-connect._tcp` port for the same host.
+    public func pairAndConnect(
+        host: String,
+        pairingPort: Int,
+        pairingCode: String,
+        connectionPort: Int?,
+        discoveredConnectServices: [DiscoveredMDNSService]
+    ) async throws -> AndroidDevice {
+        _ = try await adb.pair(host: host, port: pairingPort, pairingCode: pairingCode)
+
+        // Allow Android mDNS daemon a brief moment to advertise _adb-tls-connect._tcp after pairing.
+        var targetPort = connectionPort
+        if targetPort == nil {
+            if let match = discoveredConnectServices.first(where: { $0.host == host }) {
+                targetPort = match.port
+            } else {
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                let mdnsNow = (try? await adb.listMDNSServices()) ?? []
+                targetPort = mdnsNow.first(where: { $0.kind == .tlsConnect && $0.host == host })?.port
+            }
+        }
+
+        guard let resolvedPort = targetPort else {
+            throw MirroringError.connectionTimeout(
+                endpoint: "\(host) (paired successfully, enter the Wireless Debugging connection port)"
+            )
+        }
+
+        return try await connectManual(host: host, port: resolvedPort)
+    }
+
+    /// Connects to an already-paired wireless ADB endpoint (`ip:port`).
+    public func connectManual(host: String, port: Int) async throws -> AndroidDevice {
+        let (cleanHost, cleanPort) = try PathValidator.validateHostAndPort(host: host, port: port)
+        _ = try await adb.connect(host: cleanHost, port: cleanPort)
+
+        let expectedSerial = "\(cleanHost):\(cleanPort)"
+        let devices = try await adb.listDevices()
+        guard let matched = devices.first(where: {
+            $0.serial == expectedSerial || ($0.ipAddress == cleanHost && $0.connectionPort == cleanPort)
+        }) ?? devices.first(where: { $0.transport == .wifi && $0.ipAddress == cleanHost }) else {
+            throw MirroringError.deviceNotFound(serial: expectedSerial)
+        }
+
+        if matched.adbState == .unauthorized {
+            throw MirroringError.unauthorizedDevice(serial: matched.serial)
+        }
+        guard matched.adbState.isAuthorizedAndOnline else {
+            throw MirroringError.deviceNotFound(serial: matched.serial)
+        }
+
+        var enriched = try await adb.enrichDeviceDetails(matched)
+        enriched.transport = .wifi
+        enriched.ipAddress = enriched.ipAddress ?? cleanHost
+        enriched.connectionPort = enriched.connectionPort ?? cleanPort
+        enriched.isPaired = true
+        enriched.lastConnectedAt = Date()
+        return enriched
+    }
+
+    /// Transitions an authorized USB-connected phone to wireless ADB over TCP/IP port 5555 (or custom port).
+    public func enableWirelessFromUSB(usbDevice: AndroidDevice, tcpipPort: Int = 5555) async throws -> AndroidDevice {
+        guard usbDevice.adbState.isAuthorizedAndOnline else {
+            throw usbDevice.adbState == .unauthorized
+                ? MirroringError.unauthorizedDevice(serial: usbDevice.serial)
+                : MirroringError.deviceNotFound(serial: usbDevice.serial)
+        }
+        guard let ip = try await adb.queryDeviceWLANIPv4(serial: usbDevice.serial), !ip.isEmpty else {
+            throw MirroringError.wifiInterrupted
+        }
+        try await adb.enableTCPIP(serial: usbDevice.serial, port: tcpipPort)
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
+
+        var wifiDevice = try await connectManual(host: ip, port: tcpipPort)
+        wifiDevice.customName = usbDevice.customName
+        await diagnostics.log(.info, category: "Pairing", "Transitioned USB device \(usbDevice.serial) to Wi-Fi \(ip):\(tcpipPort)")
+        return wifiDevice
+    }
+
+    /// Attempts to reconnect a previously paired device, automatically adapting if mDNS advertised a new port or IP.
+    public func reconnectSavedDevice(
+        _ saved: AndroidDevice,
+        attachedDevices: [AndroidDevice],
+        mdnsServices: [DiscoveredMDNSService]
+    ) async throws -> AndroidDevice {
+        // 1. Prefer live USB if currently plugged in
+        if let usb = attachedDevices.first(where: {
+            $0.transport == .usb && $0.adbState.isAuthorizedAndOnline &&
+            ($0.serial == saved.serial || (!$0.model.isEmpty && $0.model == saved.model))
+        }) {
+            return try await adb.enrichDeviceDetails(usb)
+        }
+
+        // 2. Check already-attached Wi-Fi ADB device
+        if let liveWifi = attachedDevices.first(where: {
+            $0.adbState.isAuthorizedAndOnline &&
+            ($0.serial == saved.serial || ($0.ipAddress != nil && $0.ipAddress == saved.ipAddress))
+        }) {
+            return try await adb.enrichDeviceDetails(liveWifi)
+        }
+
+        // 3. Check fresh mDNS advertisement (handles port randomization after Wireless Debugging toggle/reboot)
+        let mdnsMatches = mdnsServices.filter { svc in
+            svc.kind == .tlsConnect && (
+                (saved.mdnsServiceName != nil && svc.serviceName == saved.mdnsServiceName) ||
+                (saved.ipAddress != nil && svc.host == saved.ipAddress)
+            )
+        }
+        for svc in mdnsMatches {
+            if let connected = try? await connectManual(host: svc.host, port: svc.port) {
+                return connected
+            }
+        }
+
+        // 4. Fallback to saved IP & port
+        if let ip = saved.ipAddress, let port = saved.connectionPort {
+            return try await connectManual(host: ip, port: port)
+        }
+
+        throw MirroringError.wirelessDebuggingDisabled
+    }
+
+    public func forgetDevice(_ device: AndroidDevice) async {
+        if device.transport == .wifi {
+            try? await adb.disconnect(endpoint: device.serial)
+        }
+        await KeychainManager.shared.deleteSecret(forAccount: "companion.\(device.id)")
+        await diagnostics.log(.info, category: "Pairing", "Forgot paired device \(device.id)")
+    }
+}

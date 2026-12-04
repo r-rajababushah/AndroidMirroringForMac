@@ -9,6 +9,7 @@ public enum MirroringError: Error, LocalizedError, Sendable, Equatable {
     case unauthorizedDevice(serial: String)
     case incorrectPairingCode
     case wirelessDebuggingDisabled
+    case hotspotADBNotEnabled(gatewayIP: String)
     case multipleDevicesConnected(count: Int)
     case incompatibleAndroidVersion(detectedVersion: String, requiredMinimum: String)
     case unsupportedCodec(codec: String)
@@ -46,6 +47,8 @@ public enum MirroringError: Error, LocalizedError, Sendable, Equatable {
             return "Wireless Pairing Failed — Incorrect Code or Expired Port"
         case .wirelessDebuggingDisabled:
             return "Wireless Debugging Disabled on Android"
+        case .hotspotADBNotEnabled(let gatewayIP):
+            return "Hotspot Detected (\(gatewayIP)), Wireless ADB Not Listening"
         case .multipleDevicesConnected(let count):
             return "Multiple Android Devices Connected (\(count))"
         case .incompatibleAndroidVersion(let detected, let minReq):
@@ -97,6 +100,8 @@ public enum MirroringError: Error, LocalizedError, Sendable, Equatable {
             return "On Android, tap 'Pair device with pairing code' again to generate a fresh 6-digit code and pairing port, then retry immediately."
         case .wirelessDebuggingDisabled:
             return "Open Android Settings → Developer options → Wireless debugging, toggle it On, and wait a moment for discovery—or connect via USB to re-enable wireless ADB."
+        case .hotspotADBNotEnabled:
+            return "When using your phone's hotspot without external Wi-Fi, Android often hides Wireless Debugging. Plug in USB for 5 seconds and click 'Enable Hotspot Wireless (USB → 5555)' (or toggle Wireless Debugging on if your phone permits it), then unplug and mirror over your hotspot."
         case .multipleDevicesConnected:
             return "Select the specific Android phone from the Device Picker before connecting."
         case .incompatibleAndroidVersion:

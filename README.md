@@ -8,7 +8,7 @@ Powered by a verified, version-pinned **scrcpy `v5.0.1`** server & wire protocol
 
 - **Native Intel x86_64 macOS App** (macOS 12 Monterey+, verified on `MacBookPro15,2` Intel Core i7-8569U / Intel Iris Plus Graphics 655 / macOS 15.8.3; structured for Universal Binary / Apple Silicon).
 - **Screen-Off Mirroring**: Turn off the physical Android display (`TYPE_SET_DISPLAY_POWER`) while continuing live VideoToolbox/Metal streaming and full mouse/trackpad/keyboard interaction, with automatic safe restoration on disconnect.
-- **Zero-Terminal Wireless Setup**: Graphical onboarding wizard with dependency check, Bonjour/mDNS discovery (`_adb-tls-connect._tcp`, `_adb-tls-pairing._tcp`), 6-digit Android 11+ wireless pairing, manual `IP:port` connect, USB-to-Wi-Fi transition, and multi-device persistence.
+- **Zero-Terminal Wireless & Phone Hotspot Setup**: Graphical onboarding wizard with dependency check, Bonjour/mDNS discovery (`_adb-tls-connect._tcp`, `_adb-tls-pairing._tcp`), 6-digit Android 11+ wireless pairing, **automatic Phone Hotspot gateway detection** (works directly over your phone's Personal Hotspot when no separate Wi-Fi router is available), manual `IP:port` connect, USB-to-Wi-Fi/Hotspot transition, and multi-device persistence.
 - **Hardware-Accelerated Video & Audio**:
   - `VideoToolbox` H.264 (default on Intel) and HEVC/H.265 hardware decoding with automatic software fallback.
   - Zero-copy `CVMetalTextureCache` NV12 -> RGB Metal shader rendering with Retina scaling and automatic portrait/landscape resizing.

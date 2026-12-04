@@ -4,6 +4,7 @@ import Foundation
 public enum DeviceTransport: String, Codable, Sendable, CaseIterable {
     case usb = "USB"
     case wifi = "Wi-Fi"
+    case hotspot = "Hotspot"
     case unknown = "Unknown"
 }
 
@@ -46,6 +47,8 @@ public struct AndroidDevice: Identifiable, Codable, Hashable, Sendable {
     public var adbState: ADBDeviceState
     public var ipAddress: String?
     public var connectionPort: Int?
+    public var hotspotGatewayIP: String?
+    public var lastHotspotPort: Int?
     public var mdnsServiceName: String?
     public var isPaired: Bool
     public var lastSeenAt: Date
@@ -65,6 +68,8 @@ public struct AndroidDevice: Identifiable, Codable, Hashable, Sendable {
         adbState: ADBDeviceState = .unknown,
         ipAddress: String? = nil,
         connectionPort: Int? = nil,
+        hotspotGatewayIP: String? = nil,
+        lastHotspotPort: Int? = nil,
         mdnsServiceName: String? = nil,
         isPaired: Bool = false,
         lastSeenAt: Date = Date(),
@@ -83,6 +88,8 @@ public struct AndroidDevice: Identifiable, Codable, Hashable, Sendable {
         self.adbState = adbState
         self.ipAddress = ipAddress
         self.connectionPort = connectionPort
+        self.hotspotGatewayIP = hotspotGatewayIP
+        self.lastHotspotPort = lastHotspotPort
         self.mdnsServiceName = mdnsServiceName
         self.isPaired = isPaired
         self.lastSeenAt = lastSeenAt

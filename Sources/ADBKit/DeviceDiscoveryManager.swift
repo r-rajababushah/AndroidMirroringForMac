@@ -9,6 +9,7 @@ public final class DeviceDiscoveryManager: NSObject, ObservableObject {
     @Published public private(set) var attachedADBDevices: [AndroidDevice] = []
     @Published public private(set) var mdnsConnectServices: [DiscoveredMDNSService] = []
     @Published public private(set) var mdnsPairingServices: [DiscoveredMDNSService] = []
+    @Published public private(set) var detectedHotspotGateway: HotspotCandidate?
     @Published public private(set) var isLocalNetworkReachable: Bool = true
     @Published public private(set) var isWifiConnected: Bool = true
     @Published public private(set) var isMDNSSupported: Bool = true
@@ -65,6 +66,7 @@ public final class DeviceDiscoveryManager: NSObject, ObservableObject {
 
     public func refreshNow() async {
         isMDNSSupported = await adb.checkMDNSAvailable()
+        detectedHotspotGateway = await HotspotNetworkDetector.detectCurrentCandidate()
 
         do {
             let rawDevices = try await adb.listDevices()

@@ -15,6 +15,10 @@
    - **Option A (Android 11+ Wireless Pairing Code)**: On Android, tap **Wireless debugging → Pair device with pairing code**. Select the discovered pairing endpoint in the Mac app (or enter the IP, pairing port, and 6-digit code) and click **Pair & Connect**. Note that Android uses separate ports for pairing vs connecting—Android Mirroring discovers the connection port automatically via mDNS.
    - **Option B (USB-to-Wi-Fi)**: Plug in your phone via USB, tap **Allow** on the Android RSA fingerprint prompt, then click **Enable Wi-Fi & Pair**.
    - **Option C (Manual IP:Port)**: Enter the IP and connection port shown on Android's Wireless debugging screen.
+   - **Option D (Phone Personal Hotspot — No Separate Wi-Fi Needed)**:
+     1. Turn on your Android phone's **Personal Hotspot** and connect your Mac to it over Wi-Fi (or USB tethering).
+     2. **Android Mirroring** automatically inspects your Mac's Wi-Fi default gateway (e.g. `192.168.43.1` or `172.26.x.x`) and shows a **Phone Hotspot Detected** card.
+     3. If your Android phone allows enabling **Wireless debugging** while Hotspot is active, pair or connect using that gateway IP and port. If Android disables the Wireless debugging toggle when no external Wi-Fi router is connected, plug in USB for 5 seconds and click **Enable Hotspot Wireless (USB → 5555)** — then unplug and mirror wirelessly over your phone's hotspot!
 4. Once paired, subsequent sessions only require opening **Android Mirroring** and clicking **Connect**.
 
 ## 3. Screen-Off Mirroring

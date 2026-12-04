@@ -122,10 +122,17 @@ codesign --force --sign - "$APP_BUNDLE/Contents/Resources/scrcpy"
 codesign --force --deep --sign - "$APP_BUNDLE"
 codesign --verify --deep --strict "$APP_BUNDLE"
 
-echo "[5/6] Creating Intel macOS .dmg installer..."
+echo "[5/6] Staging DMG directory..."
 mkdir -p "$DMG_STAGE"
 cp -R "$APP_BUNDLE" "$DMG_STAGE/"
 ln -s /Applications "$DMG_STAGE/Applications"
+
+if [[ "${1:-}" == "--app-only" ]]; then
+    echo "App bundle built, signed, and staged at $DMG_STAGE (--app-only)"
+    exit 0
+fi
+
+echo "[5b/6] Creating Intel macOS .dmg installer..."
 hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH"
 rm -rf "$DMG_STAGE"
 

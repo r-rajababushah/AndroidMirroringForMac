@@ -44,16 +44,26 @@ public actor DevicePairingManager {
         return try await connectManual(host: host, port: resolvedPort)
     }
 
-    /// Connects to an already-paired wireless ADB endpoint (`ip:port`).
-    public func connectManual(host: String, port: Int) async throws -> AndroidDevice {
+    /// Connects to an already-paired wireless ADB endpoint (`ip:port`), optionally tagging it as a Phone Hotspot transport.
+    public func connectManual(host: String, port: Int, isHotspot: Bool = false) async throws -> AndroidDevice {
         let (cleanHost, cleanPort) = try PathValidator.validateHostAndPort(host: host, port: port)
-        _ = try await adb.connect(host: cleanHost, port: cleanPort)
+        do {
+            _ = try await adb.connect(host: cleanHost, port: cleanPort)
+        } catch {
+            if isHotspot {
+                throw MirroringError.hotspotADBNotEnabled(gatewayIP: cleanHost)
+            }
+            throw error
+        }
 
         let expectedSerial = "\(cleanHost):\(cleanPort)"
         let devices = try await adb.listDevices()
         guard let matched = devices.first(where: {
             $0.serial == expectedSerial || ($0.ipAddress == cleanHost && $0.connectionPort == cleanPort)
-        }) ?? devices.first(where: { $0.transport == .wifi && $0.ipAddress == cleanHost }) else {
+        }) ?? devices.first(where: { ($0.transport == .wifi || $0.transport == .hotspot) && $0.ipAddress == cleanHost }) else {
+            if isHotspot {
+                throw MirroringError.hotspotADBNotEnabled(gatewayIP: cleanHost)
+            }
             throw MirroringError.deviceNotFound(serial: expectedSerial)
         }
 
@@ -61,42 +71,80 @@ public actor DevicePairingManager {
             throw MirroringError.unauthorizedDevice(serial: matched.serial)
         }
         guard matched.adbState.isAuthorizedAndOnline else {
-            throw MirroringError.deviceNotFound(serial: matched.serial)
+            throw isHotspot
+                ? MirroringError.hotspotADBNotEnabled(gatewayIP: cleanHost)
+                : MirroringError.deviceNotFound(serial: matched.serial)
         }
 
         var enriched = try await adb.enrichDeviceDetails(matched)
-        enriched.transport = .wifi
+        enriched.transport = isHotspot ? .hotspot : .wifi
         enriched.ipAddress = enriched.ipAddress ?? cleanHost
         enriched.connectionPort = enriched.connectionPort ?? cleanPort
+        if isHotspot {
+            enriched.hotspotGatewayIP = cleanHost
+            enriched.lastHotspotPort = cleanPort
+        }
         enriched.isPaired = true
         enriched.lastConnectedAt = Date()
         return enriched
     }
 
-    /// Transitions an authorized USB-connected phone to wireless ADB over TCP/IP port 5555 (or custom port).
-    public func enableWirelessFromUSB(usbDevice: AndroidDevice, tcpipPort: Int = 5555) async throws -> AndroidDevice {
+    /// Connects directly to an Android smartphone acting as the Mac's Wi-Fi / USB Personal Hotspot.
+    public func connectViaHotspot(gatewayIP: String, port: Int = 5555) async throws -> AndroidDevice {
+        await diagnostics.log(.info, category: "Pairing", "Connecting via Phone Hotspot gateway \(gatewayIP):\(port)")
+        return try await connectManual(host: gatewayIP, port: port, isHotspot: true)
+    }
+
+    /// Transitions an authorized USB-connected phone to wireless ADB over TCP/IP port 5555 (works for both Wi-Fi LAN and Phone Hotspot).
+    public func enableWirelessFromUSB(
+        usbDevice: AndroidDevice,
+        tcpipPort: Int = 5555,
+        macHotspotGatewayIP: String? = nil
+    ) async throws -> AndroidDevice {
         guard usbDevice.adbState.isAuthorizedAndOnline else {
             throw usbDevice.adbState == .unauthorized
                 ? MirroringError.unauthorizedDevice(serial: usbDevice.serial)
                 : MirroringError.deviceNotFound(serial: usbDevice.serial)
         }
-        guard let ip = try await adb.queryDeviceWLANIPv4(serial: usbDevice.serial), !ip.isEmpty else {
+        let detectedGateway: String?
+        if let macHotspotGatewayIP {
+            detectedGateway = macHotspotGatewayIP
+        } else {
+            detectedGateway = (await HotspotNetworkDetector.detectCurrentCandidate())?.gatewayIP
+        }
+
+        guard let reachable = try await adb.queryBestReachableIPv4(serial: usbDevice.serial, macHotspotGatewayIP: detectedGateway) else {
+            // If Android didn't list an interface matching yet, check if Mac is directly on hotspot gateway
+            if let gw = detectedGateway {
+                try await adb.enableTCPIP(serial: usbDevice.serial, port: tcpipPort)
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                var hotspotDev = try await connectManual(host: gw, port: tcpipPort, isHotspot: true)
+                hotspotDev.customName = usbDevice.customName
+                return hotspotDev
+            }
             throw MirroringError.wifiInterrupted
         }
+
         try await adb.enableTCPIP(serial: usbDevice.serial, port: tcpipPort)
         try? await Task.sleep(nanoseconds: 1_200_000_000)
 
-        var wifiDevice = try await connectManual(host: ip, port: tcpipPort)
-        wifiDevice.customName = usbDevice.customName
-        await diagnostics.log(.info, category: "Pairing", "Transitioned USB device \(usbDevice.serial) to Wi-Fi \(ip):\(tcpipPort)")
-        return wifiDevice
+        let useHotspot = reachable.isHotspot || (reachable.ip == detectedGateway)
+        var wirelessDevice = try await connectManual(host: reachable.ip, port: tcpipPort, isHotspot: useHotspot)
+        wirelessDevice.customName = usbDevice.customName
+        await diagnostics.log(
+            .info,
+            category: "Pairing",
+            "Transitioned USB device \(usbDevice.serial) to \(useHotspot ? "Phone Hotspot" : "Wi-Fi") \(reachable.ip):\(tcpipPort)"
+        )
+        return wirelessDevice
     }
 
-    /// Attempts to reconnect a previously paired device, automatically adapting if mDNS advertised a new port or IP.
+    /// Attempts to reconnect a previously paired device across USB, mDNS, current Phone Hotspot gateway, or saved LAN IP.
     public func reconnectSavedDevice(
         _ saved: AndroidDevice,
         attachedDevices: [AndroidDevice],
-        mdnsServices: [DiscoveredMDNSService]
+        mdnsServices: [DiscoveredMDNSService],
+        currentHotspotGatewayIP: String? = nil
     ) async throws -> AndroidDevice {
         // 1. Prefer live USB if currently plugged in
         if let usb = attachedDevices.first(where: {
@@ -106,37 +154,58 @@ public actor DevicePairingManager {
             return try await adb.enrichDeviceDetails(usb)
         }
 
-        // 2. Check already-attached Wi-Fi ADB device
+        // 2. Check already-attached Wi-Fi or Hotspot ADB device
         if let liveWifi = attachedDevices.first(where: {
             $0.adbState.isAuthorizedAndOnline &&
-            ($0.serial == saved.serial || ($0.ipAddress != nil && $0.ipAddress == saved.ipAddress))
+            ($0.serial == saved.serial ||
+             ($0.ipAddress != nil && ($0.ipAddress == saved.ipAddress || $0.ipAddress == currentHotspotGatewayIP)))
         }) {
-            return try await adb.enrichDeviceDetails(liveWifi)
+            var enriched = try await adb.enrichDeviceDetails(liveWifi)
+            if let gw = currentHotspotGatewayIP, enriched.ipAddress == gw {
+                enriched.transport = .hotspot
+                enriched.hotspotGatewayIP = gw
+            }
+            return enriched
         }
 
         // 3. Check fresh mDNS advertisement (handles port randomization after Wireless Debugging toggle/reboot)
         let mdnsMatches = mdnsServices.filter { svc in
             svc.kind == .tlsConnect && (
                 (saved.mdnsServiceName != nil && svc.serviceName == saved.mdnsServiceName) ||
-                (saved.ipAddress != nil && svc.host == saved.ipAddress)
+                (saved.ipAddress != nil && svc.host == saved.ipAddress) ||
+                (currentHotspotGatewayIP != nil && svc.host == currentHotspotGatewayIP)
             )
         }
         for svc in mdnsMatches {
-            if let connected = try? await connectManual(host: svc.host, port: svc.port) {
+            let isHotspot = (svc.host == currentHotspotGatewayIP)
+            if let connected = try? await connectManual(host: svc.host, port: svc.port, isHotspot: isHotspot) {
                 return connected
             }
         }
 
-        // 4. Fallback to saved IP & port
-        if let ip = saved.ipAddress, let port = saved.connectionPort {
-            return try await connectManual(host: ip, port: port)
+        // 4. Try Mac's current Phone Hotspot gateway IP (e.g. when switching from home Wi-Fi to Phone Hotspot)
+        if let gw = currentHotspotGatewayIP {
+            let candidatePorts = Array(Set([saved.lastHotspotPort, 5555, saved.connectionPort].compactMap { $0 }))
+            for port in candidatePorts {
+                if let connected = try? await connectManual(host: gw, port: port, isHotspot: true) {
+                    return connected
+                }
+            }
         }
 
+        // 5. Fallback to saved IP & port
+        if let ip = saved.ipAddress, let port = saved.connectionPort {
+            return try await connectManual(host: ip, port: port, isHotspot: ip == saved.hotspotGatewayIP)
+        }
+
+        if let gw = currentHotspotGatewayIP {
+            throw MirroringError.hotspotADBNotEnabled(gatewayIP: gw)
+        }
         throw MirroringError.wirelessDebuggingDisabled
     }
 
     public func forgetDevice(_ device: AndroidDevice) async {
-        if device.transport == .wifi {
+        if device.transport == .wifi || device.transport == .hotspot {
             try? await adb.disconnect(endpoint: device.serial)
         }
         await KeychainManager.shared.deleteSecret(forAccount: "companion.\(device.id)")

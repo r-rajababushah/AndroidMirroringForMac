@@ -54,6 +54,7 @@ public struct MirroringWindowView: View {
     @State private var isTopHoverVisible = false
     @State private var renamingDevice: AndroidDevice?
     @State private var renameText = ""
+    @State private var hotspotPortInput = "5555"
 
     public init(session: SessionManager) {
         self.session = session
@@ -351,7 +352,8 @@ public struct MirroringWindowView: View {
                                 Spacer()
                                 Button("Connect") {
                                     Task {
-                                        if let dev = try? await session.connectionManager.pairingManager.connectManual(host: svc.host, port: svc.port) {
+                                        let isHotspot = (svc.host == discovery.detectedHotspotGateway?.gatewayIP)
+                                        if let dev = try? await session.connectionManager.pairingManager.connectManual(host: svc.host, port: svc.port, isHotspot: isHotspot) {
                                             await session.connectAndMirror(device: dev)
                                         }
                                     }
@@ -361,6 +363,45 @@ public struct MirroringWindowView: View {
                             .padding(10)
                             .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.05)))
                         }
+                    }
+
+                    if let hotspot = discovery.detectedHotspotGateway {
+                        sectionHeader(hotspot.isLikelyPhoneHotspot ? "Phone Hotspot Detected" : "Current Network Gateway (Hotspot Mode)")
+                        HStack(spacing: 10) {
+                            Image(systemName: "personalhotspot")
+                                .font(.title3)
+                                .foregroundColor(.green)
+                                .frame(width: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Hotspot Gateway: \(hotspot.gatewayIP)")
+                                    .font(.subheadline.bold())
+                                Text("Interface \(hotspot.interfaceName) · Port 5555 (USB-enabled) or Android Wireless Debugging port")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            TextField("Port", text: $hotspotPortInput)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 68)
+                            Button("Connect Hotspot") {
+                                let port = Int(hotspotPortInput.trimmingCharacters(in: .whitespaces)) ?? 5555
+                                let target = AndroidDevice(
+                                    id: "\(hotspot.gatewayIP):\(port)",
+                                    serial: "\(hotspot.gatewayIP):\(port)",
+                                    model: "Hotspot Phone (\(hotspot.gatewayIP))",
+                                    transport: .hotspot,
+                                    adbState: .unknown,
+                                    ipAddress: hotspot.gatewayIP,
+                                    connectionPort: port,
+                                    hotspotGatewayIP: hotspot.gatewayIP,
+                                    lastHotspotPort: port
+                                )
+                                Task { await session.connectAndMirror(device: target) }
+                            }
+                            .buttonStyle(.borderedProminent)
+                        }
+                        .padding(12)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.green.opacity(0.08)))
                     }
 
                     if liveAuthorizedDevices.isEmpty && deviceStore.devices.isEmpty && discovery.mdnsConnectServices.isEmpty {
@@ -430,7 +471,7 @@ public struct MirroringWindowView: View {
 
     private func deviceCard(_ dev: AndroidDevice, isLive: Bool) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: dev.transport == .usb ? "cable.connector" : "wifi")
+            Image(systemName: dev.transport == .usb ? "cable.connector" : (dev.transport == .hotspot ? "personalhotspot" : "wifi"))
                 .font(.title3)
                 .foregroundColor(dev.adbState == .unauthorized ? .orange : .accentColor)
                 .frame(width: 28)
@@ -462,6 +503,30 @@ public struct MirroringWindowView: View {
             Button("Connect (Screen On)") {
                 session.settingsManager.settings.turnPhysicalScreenOffOnStart = false
                 Task { await session.connectAndMirror(device: dev) }
+            }
+            if dev.transport == .usb && dev.adbState.isAuthorizedAndOnline {
+                Button("Enable Hotspot Wireless (USB → 5555)") {
+                    Task {
+                        if let wireless = try? await session.connectionManager.pairingManager.enableWirelessFromUSB(
+                            usbDevice: dev,
+                            macHotspotGatewayIP: discovery.detectedHotspotGateway?.gatewayIP
+                        ) {
+                            deviceStore.upsertPairedDevice(wireless)
+                            await session.connectAndMirror(device: wireless)
+                        }
+                    }
+                }
+            }
+            if let gw = discovery.detectedHotspotGateway?.gatewayIP {
+                Button("Connect via Hotspot (\(gw))") {
+                    Task {
+                        let port = dev.lastHotspotPort ?? 5555
+                        if let hotspotDev = try? await session.connectionManager.pairingManager.connectViaHotspot(gatewayIP: gw, port: port) {
+                            deviceStore.upsertPairedDevice(hotspotDev)
+                            await session.connectAndMirror(device: hotspotDev)
+                        }
+                    }
+                }
             }
             Button("Rename…") {
                 renameText = dev.displayName

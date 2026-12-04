@@ -77,9 +77,41 @@ public actor ADBManager {
         if let sdkStr = props["sdk"], let sdk = Int(sdkStr) { updated.sdkInt = sdk }
 
         if updated.ipAddress == nil {
-            updated.ipAddress = try? await queryDeviceWLANIPv4(serial: validSerial)
+            let macGateway = (await HotspotNetworkDetector.detectCurrentCandidate())?.gatewayIP
+            if let reachable = try? await queryBestReachableIPv4(serial: validSerial, macHotspotGatewayIP: macGateway) {
+                updated.ipAddress = reachable.ip
+                if reachable.isHotspot {
+                    updated.hotspotGatewayIP = reachable.ip
+                    if updated.transport == .wifi {
+                        updated.transport = .hotspot
+                    }
+                }
+            }
         }
         return updated
+    }
+
+    public func queryAndroidIPv4Interfaces(serial: String) async throws -> [AndroidNetworkInterfaceAddress] {
+        let validSerial = try PathValidator.validateADBSerial(serial)
+        let adb = try resolveADB()
+        let result = try await ADBProcessRunner.run(
+            executableURL: adb.url,
+            arguments: ["-s", validSerial, "shell", "ip", "-4", "-o", "addr", "show"],
+            timeoutSeconds: 5
+        )
+        guard result.exitCode == 0 else { return [] }
+        return HotspotNetworkDetector.parseAndroidIPv4Interfaces(result.stdout)
+    }
+
+    public func queryBestReachableIPv4(serial: String, macHotspotGatewayIP: String?) async throws -> (ip: String, isHotspot: Bool)? {
+        let interfaces = try await queryAndroidIPv4Interfaces(serial: serial)
+        if let selected = HotspotNetworkDetector.selectBestReachableIP(from: interfaces, macHotspotGatewayIP: macHotspotGatewayIP) {
+            return selected
+        }
+        if let fallback = try await queryDeviceWLANIPv4(serial: serial) {
+            return (fallback, false)
+        }
+        return nil
     }
 
     public func queryDeviceWLANIPv4(serial: String) async throws -> String? {

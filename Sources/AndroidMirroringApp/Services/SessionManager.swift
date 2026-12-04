@@ -523,7 +523,8 @@ extension SessionManager: ScrcpySessionDelegate {
             guard let self else { return }
             let activeErr = error
             await self.pauseAndStopStream(reason: activeErr?.title ?? "Stream closed")
-            if let activeErr, case .wifiInterrupted = activeErr, self.lastConnectedDevice?.transport == .wifi {
+            if let activeErr, case .wifiInterrupted = activeErr,
+               (self.lastConnectedDevice?.transport == .wifi || self.lastConnectedDevice?.transport == .hotspot) {
                 self.runState = .reconnecting("Wi-Fi interrupted — attempting automatic recovery…")
                 self.connectionManager.attemptRecovery(reason: "Wi-Fi Drop")
             } else if let activeErr {

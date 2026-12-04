@@ -80,7 +80,8 @@ public final class ConnectionManager: ObservableObject {
                     resolved = try await pairingManager.reconnectSavedDevice(
                         device,
                         attachedDevices: discovery.attachedADBDevices,
-                        mdnsServices: discovery.mdnsConnectServices
+                        mdnsServices: discovery.mdnsConnectServices,
+                        currentHotspotGatewayIP: discovery.detectedHotspotGateway?.gatewayIP
                     )
                 }
 

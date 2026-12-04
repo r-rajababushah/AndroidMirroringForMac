@@ -17,7 +17,8 @@
 
 ## Phase 2 — Wireless Discovery, Pairing & Recovery
 - [x] Implement `DeviceDiscoveryManager` (`NWBrowser` mDNS + `adb mdns services`)
-- [x] Implement `DevicePairingManager` (pairing code, manual IP:port, USB-to-WiFi, multi-device persistence)
+- [x] Implement `HotspotNetworkDetector` & Phone Personal Hotspot gateway / SoftAP support
+- [x] Implement `DevicePairingManager` (pairing code, manual IP:port, USB-to-WiFi/Hotspot, multi-device persistence)
 - [x] Implement `ConnectionManager` & `SessionManager` (auto-reconnect, Mac sleep/wake, Wi-Fi transitions, timeout, cancellation)
 - [x] Implement Onboarding wizard & Dependency checker UI
 

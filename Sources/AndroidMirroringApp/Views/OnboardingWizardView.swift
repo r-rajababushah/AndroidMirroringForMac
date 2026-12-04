@@ -148,8 +148,13 @@ public struct OnboardingWizardView: View {
                 )
                 stepCard(
                     number: "3",
+                    title: "Using Your Phone's Personal Hotspot (No Separate Wi-Fi)",
+                    detail: "Connect your Mac to your Android phone's Hotspot. If your phone allows Wireless Debugging on Hotspot, tap Pair or Connect using the detected Hotspot Gateway IP. If Android greys out Wireless Debugging without external Wi-Fi, plug in USB once for 5 seconds and click 'Enable Wi-Fi & Pair'—your Mac will mirror wirelessly over your Hotspot until your phone reboots."
+                )
+                stepCard(
+                    number: "4",
                     title: "Important Notes After Reboot or Wi-Fi Switch",
-                    detail: "Android automatically disables Wireless Debugging after reboots or some network changes, and randomizes the connection port. Simply re-toggle Wireless Debugging on your phone—Android Mirroring will rediscover the updated port via mDNS."
+                    detail: "Android automatically disables Wireless Debugging / TCP/IP ADB after reboots and randomizes ports. Re-enable Wireless Debugging (or run a quick USB activation on Hotspot) and Android Mirroring will rediscover your phone."
                 )
             }
         }
@@ -173,7 +178,7 @@ public struct OnboardingWizardView: View {
                                         Text("Tap 'Allow' on Phone").font(.caption).foregroundColor(.orange)
                                     } else if dev.adbState.isAuthorizedAndOnline {
                                         if dev.transport == .usb {
-                                            Button("Enable Wi-Fi & Pair") {
+                                            Button(discovery.detectedHotspotGateway?.isLikelyPhoneHotspot == true ? "Enable Hotspot Wireless" : "Enable Wi-Fi & Pair") {
                                                 runEnableWifiFromUSB(dev)
                                             }
                                         }
@@ -185,6 +190,35 @@ public struct OnboardingWizardView: View {
                                     }
                                 }
                             }
+                        }
+                        .padding(6)
+                    }
+                }
+
+                if let hotspot = discovery.detectedHotspotGateway {
+                    GroupBox("Phone Hotspot / Network Gateway Detected") {
+                        HStack {
+                            Image(systemName: "personalhotspot")
+                                .foregroundColor(.green)
+                                .font(.title3)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Gateway: \(hotspot.gatewayIP) (\(hotspot.interfaceName))")
+                                    .font(.subheadline.bold())
+                                Text(hotspot.isLikelyPhoneHotspot
+                                    ? "Looks like a Phone Hotspot — connect on port 5555 (USB-activated) or your Android Wireless Debugging port."
+                                    : "If connected to your phone's hotspot directly, connect using this gateway IP.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Button("Prefill IP") {
+                                manualHost = hotspot.gatewayIP
+                                hostInput = hotspot.gatewayIP
+                            }
+                            Button("Connect :5555") {
+                                runHotspotConnect(host: hotspot.gatewayIP, port: 5555)
+                            }
+                            .buttonStyle(.borderedProminent)
                         }
                         .padding(6)
                     }
@@ -385,9 +419,32 @@ public struct OnboardingWizardView: View {
         Task {
             defer { isWorking = false }
             do {
-                let device = try await pairingManager.connectManual(host: host, port: port)
+                let isHotspot = (host == discovery.detectedHotspotGateway?.gatewayIP)
+                let device = try await pairingManager.connectManual(host: host, port: port, isHotspot: isHotspot)
                 PairedDeviceStore.shared.upsertPairedDevice(device)
                 statusMessage = "Connected to \(device.displayName)!"
+                onPairedAndReady(device)
+                dismiss()
+            } catch let err as MirroringError {
+                errorMessage = "\(err.title) — \(err.recoverySuggestion)"
+                statusMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+                statusMessage = nil
+            }
+        }
+    }
+
+    private func runHotspotConnect(host: String, port: Int) {
+        isWorking = true
+        errorMessage = nil
+        statusMessage = "Connecting via Phone Hotspot \(host):\(port)…"
+        Task {
+            defer { isWorking = false }
+            do {
+                let device = try await pairingManager.connectViaHotspot(gatewayIP: host, port: port)
+                PairedDeviceStore.shared.upsertPairedDevice(device)
+                statusMessage = "Connected via Phone Hotspot to \(device.displayName)!"
                 onPairedAndReady(device)
                 dismiss()
             } catch let err as MirroringError {
@@ -407,7 +464,10 @@ public struct OnboardingWizardView: View {
         Task {
             defer { isWorking = false }
             do {
-                let wifiDev = try await pairingManager.enableWirelessFromUSB(usbDevice: device)
+                let wifiDev = try await pairingManager.enableWirelessFromUSB(
+                    usbDevice: device,
+                    macHotspotGatewayIP: discovery.detectedHotspotGateway?.gatewayIP
+                )
                 PairedDeviceStore.shared.upsertPairedDevice(wifiDev)
                 statusMessage = "Wireless ADB ready at \(wifiDev.serial)!"
                 onPairedAndReady(wifiDev)

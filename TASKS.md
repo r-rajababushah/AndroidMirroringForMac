@@ -46,10 +46,10 @@
 - [x] Integrate `CompanionBridge` & `UNUserNotificationCenter` notification forwarding on macOS
 
 ## Phase 7 — Quality Assurance & Benchmarking
-- [ ] Complete unit & integration test suites (`MirroringCoreTests`, `ADBKitTests`, `ScrcpyKitTests`, `CompanionBridgeTests`)
-- [ ] Verify security invariants, memory leaks, loopback decode/render benchmarks, and document physical-device testing scope
+- [x] Complete unit & integration test suites (`MirroringCoreTests`, `ADBKitTests`, `ScrcpyKitTests`, `CompanionBridgeTests`)
+- [x] Verify security invariants, memory leaks, loopback decode/render benchmarks, and document physical-device testing scope
 
 ## Phase 8 — Packaging & Distribution
-- [ ] Build ad-hoc signed `Android Mirroring.app` (`x86_64`)
-- [ ] Create Intel-compatible `.dmg` installer
-- [ ] Complete `README.md` & `Documentation/` (`USER_GUIDE.md`, `SECURITY.md`, `KNOWN_LIMITATIONS.md`, `RELEASE_AND_SIGNING.md`, `THIRD_PARTY_LICENSES.md`)
+- [x] Build ad-hoc signed `Android Mirroring.app` (`x86_64`)
+- [x] Create Intel-compatible `.dmg` installer
+- [x] Complete `README.md` & `Documentation/` (`USER_GUIDE.md`, `SECURITY.md`, `KNOWN_LIMITATIONS.md`, `RELEASE_AND_SIGNING.md`, `THIRD_PARTY_LICENSES.md`)

@@ -117,7 +117,107 @@ struct MediaAndSocketIntegrationTests {
         #expect(mp4Size > 100)
     }
 
-    private static func encodeSingleFrameToAnnexB(pixelBuffer: CVPixelBuffer) throws -> (configAnnexB: Data, idrAnnexB: Data) {
+    @Test("Loopback scrcpy v5.0.1 socket demux + 30-frame VideoToolbox decode latency benchmark")
+    func loopbackScrcpySocketAndDecodeBenchmark() throws {
+        var maybePixelBuffer: CVPixelBuffer?
+        let attrs: [String: Any] = [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            kCVPixelBufferWidthKey as String: 320,
+            kCVPixelBufferHeightKey as String: 240,
+        ]
+        CVPixelBufferCreate(kCFAllocatorDefault, 320, 240, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, attrs as CFDictionary, &maybePixelBuffer)
+        let inputBuffer = try #require(maybePixelBuffer)
+        let encoded = try Self.encodeSingleFrameToAnnexB(pixelBuffer: inputBuffer, width: 320, height: 240)
+
+        let listener = try BSDTCPListener()
+        defer { listener.close() }
+
+        let serverThreadDone = DispatchSemaphore(value: 0)
+        let port = listener.port
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            if let serverSide = try? listener.accept(timeoutSeconds: 4.0) {
+                // 1. Send 64-byte device name
+                var nameBuf = Data("LoopbackPixel".utf8)
+                nameBuf.append(Data(count: 64 - nameBuf.count))
+                try? serverSide.writeAll(nameBuf)
+
+                // 2. Send codec ID "h264"
+                var codecBuf = Data()
+                codecBuf.appendBigEndian(VideoCodecType.h264.fourCC)
+                try? serverSide.writeAll(codecBuf)
+
+                // 3. Send 12-byte session packet (320x240)
+                var sessionHdr = Data()
+                sessionHdr.appendBigEndian(UInt32(0x8000_0000))
+                sessionHdr.appendBigEndian(UInt32(320))
+                sessionHdr.appendBigEndian(UInt32(240))
+                try? serverSide.writeAll(sessionHdr)
+
+                // 4. Send config packet
+                var cfgHdr = Data()
+                cfgHdr.appendBigEndian(ScrcpyWireConstants.packetFlagConfig)
+                cfgHdr.appendBigEndian(UInt32(encoded.configAnnexB.count))
+                try? serverSide.writeAll(cfgHdr)
+                try? serverSide.writeAll(encoded.configAnnexB)
+
+                // 5. Send 30 IDR packets
+                for i in 0..<30 {
+                    var frmHdr = Data()
+                    let ptsUs = UInt64(i * 16_666)
+                    frmHdr.appendBigEndian(ScrcpyWireConstants.packetFlagKeyFrame | ptsUs)
+                    frmHdr.appendBigEndian(UInt32(encoded.idrAnnexB.count))
+                    try? serverSide.writeAll(frmHdr)
+                    try? serverSide.writeAll(encoded.idrAnnexB)
+                }
+                serverSide.close()
+            }
+            serverThreadDone.signal()
+        }
+
+        let clientSocket = try BSDSocket.connectLoopback(port: port, timeoutSeconds: 4.0)
+        defer { clientSocket.close() }
+
+        let nameData = try clientSocket.readExact(ScrcpyWireConstants.deviceNameFieldLength)
+        let deviceName = String(bytes: nameData.prefix(while: { $0 != 0 }), encoding: .utf8)
+        #expect(deviceName == "LoopbackPixel")
+
+        let codecID = try clientSocket.readExact(4).readBigEndianUInt32(at: 0)
+        #expect(codecID == VideoCodecType.h264.fourCC)
+
+        let sessionParsed = try ScrcpyPacketHeader.parse(try clientSocket.readExact(12))
+        #expect(sessionParsed == .session(width: 320, height: 240, clientResized: false))
+
+        let decoder = VideoToolboxDecoder(codec: .h264, preferHardwareAcceleration: true, allowSoftwareFallback: true)
+        final class Counter: @unchecked Sendable {
+            var count = 0
+            var totalLatencyMs = 0.0
+        }
+        let counter = Counter()
+        decoder.onDecodedFrame = { frame in
+            counter.count += 1
+            counter.totalLatencyMs += frame.decodeDurationMs
+        }
+
+        let benchStart = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<31 {
+            let hdr = try ScrcpyPacketHeader.parse(try clientSocket.readExact(12))
+            if case let .media(ptsUs, isConfig, _, size) = hdr {
+                let payload = try clientSocket.readExact(size)
+                try decoder.decodePacket(payload, ptsUs: ptsUs, isConfig: isConfig)
+            }
+        }
+        decoder.invalidate()
+        let totalWallMs = (CFAbsoluteTimeGetCurrent() - benchStart) * 1000.0
+        serverThreadDone.wait()
+
+        #expect(counter.count == 30)
+        let avgDecodeMs = counter.totalLatencyMs / Double(max(1, counter.count))
+        print(String(format: "[BENCHMARK] Loopback 30 frames (320x240 H.264): total=%.2fms, avgDecode=%.3fms/frame", totalWallMs, avgDecodeMs))
+        #expect(avgDecodeMs < 50.0)
+    }
+
+    private static func encodeSingleFrameToAnnexB(pixelBuffer: CVPixelBuffer, width: Int32 = 128, height: Int32 = 128) throws -> (configAnnexB: Data, idrAnnexB: Data) {
         final class EncodeCollector: @unchecked Sendable {
             var config = Data()
             var idr = Data()
@@ -126,8 +226,8 @@ struct MediaAndSocketIntegrationTests {
         var sessionOut: VTCompressionSession?
         let status = VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault,
-            width: 128,
-            height: 128,
+            width: width,
+            height: height,
             codecType: kCMVideoCodecType_H264,
             encoderSpecification: nil,
             imageBufferAttributes: nil,

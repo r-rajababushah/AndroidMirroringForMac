@@ -123,7 +123,7 @@ public struct FileTransferItem: Identifiable, Sendable, Equatable {
     public let id: UUID
     public let direction: Direction
     public let sourcePath: String
-    public let destinationPath: String
+    public var destinationPath: String
     public let fileName: String
     public let totalBytes: Int64
     public var transferredBytes: Int64

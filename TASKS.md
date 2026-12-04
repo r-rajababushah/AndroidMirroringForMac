@@ -22,23 +22,23 @@
 - [x] Implement Onboarding wizard & Dependency checker UI
 
 ## Phase 3 — Native Mirroring Engine & Native macOS UI
-- [ ] Implement `scrcpy v5.0.1` wire protocol (tunnel, demuxer, control serializer, device message parser)
-- [ ] Implement `VideoToolboxDecoder` (Annex-B -> AVCC/HVCC, HW decode + SW fallback, error recovery)
-- [ ] Implement `MetalVideoRenderer` (`CVMetalTextureCache` NV12 -> RGB shader, Retina scaling)
-- [ ] Implement `RemoteInputManager` (touch, mouse, scroll, pinch-to-zoom, keyboard, Unicode, modifier safety)
-- [ ] Implement `DisplayPowerManager` (screen-off control, lock-screen handling)
-- [ ] Build iPhone Mirroring-inspired window chrome, hover toolbar, menu bar, shortcuts, accessibility
+- [x] Implement `scrcpy v5.0.1` wire protocol (tunnel, demuxer, control serializer, device message parser)
+- [x] Implement `VideoToolboxDecoder` (Annex-B -> AVCC/HVCC, HW decode + SW fallback, error recovery)
+- [x] Implement `MetalVideoRenderer` (`CVMetalTextureCache` NV12 -> RGB shader, Retina scaling)
+- [x] Implement `RemoteInputManager` (touch, mouse, scroll, pinch-to-zoom, keyboard, Unicode, modifier safety)
+- [x] Implement `DisplayPowerManager` (screen-off control, lock-screen handling)
+- [x] Build iPhone Mirroring-inspired window chrome, hover toolbar, menu bar, shortcuts, accessibility
 
 ## Phase 4 — Audio, Profiles & Intel Optimization
-- [ ] Implement `AudioStreamDecoder` + `AVAudioEngine` (RAW + AAC/FLAC, AirPods/headphone routing, mute/volume)
-- [ ] Implement 4 performance profiles + thermal/inactivity optimization + Intel default selection
-- [ ] Build full 8-tab Settings window
+- [x] Implement `AudioStreamDecoder` + `AVAudioEngine` (RAW + AAC/FLAC, AirPods/headphone routing, mute/volume)
+- [x] Implement 4 performance profiles + thermal/inactivity optimization + Intel default selection
+- [x] Build full 8-tab Settings window
 
 ## Phase 5 — Productivity Features & Dashboard
-- [ ] Implement bidirectional clipboard (`NSPasteboard` + loop prevention)
-- [ ] Implement Finder drag-and-drop & bidirectional `FileTransferManager`
-- [ ] Implement screenshot capture & `AVAssetWriter` MP4 screen recording
-- [ ] Implement Android App Launcher & Device Dashboard
+- [x] Implement bidirectional clipboard (`NSPasteboard` + loop prevention)
+- [x] Implement Finder drag-and-drop & bidirectional `FileTransferManager`
+- [x] Implement screenshot capture & `AVAssetWriter` MP4 screen recording
+- [x] Implement Android App Launcher & Device Dashboard
 
 ## Phase 6 — Optional Kotlin Android Companion
 - [ ] Author Kotlin Android Companion app (`NotificationListenerService`, `LauncherApps`, telemetry, authenticated socket)

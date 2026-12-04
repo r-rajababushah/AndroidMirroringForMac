@@ -1,160 +1,124 @@
 import ADBKit
 import AppKit
-import Combine
 import MirroringCore
-import ScrcpyKit
 import SwiftUI
 
-@MainActor
-final class Phase1Coordinator: ObservableObject {
-    @Published var capabilities: HostCapabilities
-    @Published var devices: [AndroidDevice] = []
-    @Published var selectedDeviceID: String?
-    @Published var isConnected = false
-    @Published var statusText = "Ready"
-    @Published var lastError: MirroringError?
-    @Published var adbAvailable = false
-    @Published var scrcpyAvailable = false
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var sessionManager: SessionManager?
 
-    let settingsManager = SettingsManager.shared
-    private let adb = ADBManager.shared
-    private let subprocessRunner = SubprocessScrcpyRunner()
-
-    init() {
-        self.capabilities = SystemCapabilityProbe.detect()
-        Task { await refreshEnvironmentAndDevices() }
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
-    func refreshEnvironmentAndDevices() async {
-        adbAvailable = ADBBinaryResolver.resolve() != nil
-        scrcpyAvailable = ScrcpyBinaryResolver.resolve()?.scrcpyBinaryURL != nil
-
-        do {
-            let list = try await adb.listDevices()
-            var enriched: [AndroidDevice] = []
-            for dev in list {
-                let updated = (try? await adb.enrichDeviceDetails(dev)) ?? dev
-                enriched.append(updated)
-            }
-            devices = enriched
-            if selectedDeviceID == nil {
-                selectedDeviceID = enriched.first(where: { $0.adbState.isAuthorizedAndOnline })?.id ?? enriched.first?.id
-            }
-            lastError = nil
-        } catch let err as MirroringError {
-            lastError = err
-        } catch {
-            lastError = .processFailed(command: "adb devices", exitCode: -1, stderr: error.localizedDescription)
+    func applicationWillTerminate(_ notification: Notification) {
+        guard let session = sessionManager else { return }
+        let semaphore = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            await session.disconnect()
+            semaphore.signal()
         }
-    }
-
-    func connectSelectedSubprocess() async {
-        guard let dev = devices.first(where: { $0.id == selectedDeviceID }) else {
-            lastError = .deviceNotFound(serial: nil)
-            return
-        }
-        guard dev.adbState.isAuthorizedAndOnline else {
-            lastError = dev.adbState == .unauthorized ? .unauthorizedDevice(serial: dev.serial) : .deviceNotFound(serial: dev.serial)
-            return
-        }
-        let cfg = ScrcpySessionConfiguration(
-            serial: dev.serial,
-            windowTitle: dev.displayName,
-            settings: settingsManager.settings
-        )
-        do {
-            statusText = "Starting scrcpy session…"
-            try await subprocessRunner.start(configuration: cfg, onLog: { line in
-                Task { @MainActor in
-                    self.statusText = line
-                }
-            }, onExit: { code in
-                Task { @MainActor in
-                    self.isConnected = false
-                    self.statusText = code == 0 ? "Disconnected" : "Session ended (exit \(code))"
-                }
-            })
-            isConnected = true
-            lastError = nil
-        } catch let err as MirroringError {
-            lastError = err
-        } catch {
-            lastError = .processFailed(command: "scrcpy", exitCode: -1, stderr: error.localizedDescription)
-        }
-    }
-
-    func disconnect() async {
-        await subprocessRunner.stop()
-        isConnected = false
-        statusText = "Disconnected"
+        _ = semaphore.wait(timeout: .now() + 2.0)
     }
 }
 
 @main
 struct AndroidMirroringApp: App {
-    @StateObject private var coordinator = Phase1Coordinator()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    @StateObject private var session = SessionManager()
+    @StateObject private var settingsManager = SettingsManager.shared
 
     var body: some Scene {
         WindowGroup("Android Mirroring") {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Android Mirroring (Phase 1 Core)")
-                    .font(.title2.bold())
-                Text("\(coordinator.capabilities.macModelIdentifier) · \(coordinator.capabilities.cpuBrand) · macOS \(coordinator.capabilities.macOSVersionString)")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-
-                HStack {
-                    Label(coordinator.adbAvailable ? "ADB Ready" : "ADB Missing", systemImage: coordinator.adbAvailable ? "checkmark.circle.fill" : "xmark.circle.fill")
-                        .foregroundColor(coordinator.adbAvailable ? .green : .red)
-                    Label(coordinator.scrcpyAvailable ? "scrcpy v5.0.1 Ready" : "scrcpy Missing", systemImage: coordinator.scrcpyAvailable ? "checkmark.circle.fill" : "xmark.circle.fill")
-                        .foregroundColor(coordinator.scrcpyAvailable ? .green : .red)
+            MirroringWindowView(session: session)
+                .preferredColorScheme(colorSchemeFor(session.settingsManager.settings.appearance))
+                .onAppear {
+                    appDelegate.sessionManager = session
+                    session.startup()
                 }
-
-                List(coordinator.devices, selection: $coordinator.selectedDeviceID) { dev in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(dev.displayName).font(.headline)
-                            Text("\(dev.serial) · \(dev.transport.rawValue) · \(dev.adbState.rawValue)")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                        Spacer()
-                    }
-                    .tag(dev.id)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .commands {
+            CommandGroup(after: .newItem) {
+                Button("Pair Android Device…") {
+                    session.showOnboardingSheet = true
                 }
-                .frame(minHeight: 160)
+                .keyboardShortcut("n", modifiers: [.command])
 
-                HStack {
-                    Button("Refresh Devices") {
-                        Task { await coordinator.refreshEnvironmentAndDevices() }
-                    }
-                    Spacer()
-                    if coordinator.isConnected {
-                        Button("Disconnect") {
-                            Task { await coordinator.disconnect() }
-                        }
-                        .keyboardShortcut(.cancelAction)
-                    } else {
-                        Button("Connect (Screen Off)") {
-                            Task { await coordinator.connectSelectedSubprocess() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(coordinator.selectedDeviceID == nil)
-                    }
+                Button("Disconnect") {
+                    Task { await session.disconnect() }
                 }
-
-                if let err = coordinator.lastError {
-                    Text("\(err.title): \(err.recoverySuggestion)")
-                        .font(.caption)
-                        .foregroundColor(.red)
-                } else {
-                    Text(coordinator.statusText)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
+                .keyboardShortcut("d", modifiers: [.command, .option])
+                .disabled(!session.runState.isMirroring)
             }
-            .padding()
-            .frame(minWidth: 520, minHeight: 380)
+
+            CommandMenu("Device") {
+                Button("Android Home") { session.sendHome() }
+                    .keyboardShortcut("h", modifiers: [.command, .option])
+                    .disabled(!session.runState.isMirroring)
+
+                Button("Android Back") { session.sendBack() }
+                    .keyboardShortcut("b", modifiers: [.command, .option])
+                    .disabled(!session.runState.isMirroring)
+
+                Button("Recent Apps") { session.sendRecentApps() }
+                    .keyboardShortcut("r", modifiers: [.command, .option])
+                    .disabled(!session.runState.isMirroring)
+
+                Divider()
+
+                Button("Toggle Physical Phone Display") { session.togglePhysicalDisplay() }
+                    .keyboardShortcut("p", modifiers: [.command, .option])
+                    .disabled(!session.runState.isMirroring)
+
+                Button("Open App Launcher…") {
+                    session.showAppLauncher.toggle()
+                    Task { await session.loadLaunchableApps() }
+                }
+                .keyboardShortcut("k", modifiers: [.command])
+                .disabled(!session.runState.isMirroring)
+
+                Button("File Sharing…") { session.showFileTransferSheet.toggle() }
+                    .disabled(!session.runState.isMirroring)
+
+                Divider()
+
+                Button("Take Screenshot") { session.takeScreenshot() }
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                    .disabled(!session.runState.isMirroring)
+
+                Button(session.isRecording ? "Stop Screen Recording" : "Start Screen Recording") {
+                    session.toggleScreenRecording()
+                }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(!session.runState.isMirroring)
+
+                Divider()
+
+                Button("Open Notification Shade") { session.expandNotificationShade() }
+                    .disabled(!session.runState.isMirroring)
+                Button("Open Quick Settings") { session.expandQuickSettings() }
+                    .disabled(!session.runState.isMirroring)
+                Button("Rotate Orientation") { session.rotateDevice() }
+                    .disabled(!session.runState.isMirroring)
+            }
+
+            CommandMenu("View") {
+                Toggle("Always on Top", isOn: $settingsManager.settings.alwaysOnTop)
+                Toggle("Floating Window Mode", isOn: $settingsManager.settings.floatingMode)
+            }
+        }
+
+        Settings {
+            SettingsView(session: session)
+                .preferredColorScheme(colorSchemeFor(session.settingsManager.settings.appearance))
+        }
+    }
+
+    private func colorSchemeFor(_ appearance: AppAppearance) -> ColorScheme? {
+        switch appearance {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
         }
     }
 }

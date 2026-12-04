@@ -5,15 +5,15 @@
 - [x] Verify ADB (`37.0.1`) and Android SDK / Kotlin / build-tools availability
 - [x] Download, SHA-256 verify, and inspect official `Genymobile/scrcpy v5.0.1` source, server protocol, CLI options, dylib dependencies, and Apache-2.0 license
 - [x] Author `AGENTS.md`, `FEASIBILITY.md`, `ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`, `TASKS.md`
-- [ ] Initialize `.gitignore` and Git milestone tracking
+- [x] Initialize `.gitignore` and Git milestone tracking
 
 ## Phase 1 — Minimum Working Core
-- [ ] Create `Package.swift` and modular directory structure
-- [ ] Implement `MirroringCore` (models, hardware probe, settings, Keychain, diagnostics, validators)
-- [ ] Implement `ADBKit` core (`ADBBinaryResolver`, `ADBManager`, USB device detection)
-- [ ] Implement `ScrcpyKit` Phase 1 managed subprocess runner (`SubprocessScrcpyRunner`)
-- [ ] Implement Phase 1 UI (device detection, Connect, screen-off toggle, Disconnect)
-- [ ] Compile (`swift build`) and pass Phase 1 unit tests (`swift test`)
+- [x] Create `Package.swift` and modular directory structure
+- [x] Implement `MirroringCore` (models, hardware probe, settings, Keychain, diagnostics, validators)
+- [x] Implement `ADBKit` core (`ADBBinaryResolver`, `ADBManager`, USB device detection)
+- [x] Implement `ScrcpyKit` Phase 1 managed subprocess runner (`SubprocessScrcpyRunner`)
+- [x] Implement Phase 1 UI (device detection, Connect, screen-off toggle, Disconnect)
+- [x] Compile (`swift build`) and pass Phase 1 unit tests (`swift test`)
 
 ## Phase 2 — Wireless Discovery, Pairing & Recovery
 - [ ] Implement `DeviceDiscoveryManager` (`NWBrowser` mDNS + `adb mdns services`)

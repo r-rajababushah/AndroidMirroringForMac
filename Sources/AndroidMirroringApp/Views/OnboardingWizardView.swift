@@ -40,12 +40,16 @@ public struct OnboardingWizardView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            TabView(selection: $selectedStep) {
-                dependenciesStep.tag(0)
-                androidPrepStep.tag(1)
-                wirelessPairStep.tag(2)
+            Group {
+                switch selectedStep {
+                case 0:
+                    dependenciesStep
+                case 1:
+                    androidPrepStep
+                default:
+                    wirelessPairStep
+                }
             }
-            .tabViewStyle(.automatic)
             .padding(20)
 
             Divider()
@@ -175,7 +179,7 @@ public struct OnboardingWizardView: View {
                                     }
                                     Spacer()
                                     if dev.adbState == .unauthorized {
-                                        Text("Tap 'Allow' on Phone").font(.caption).foregroundColor(.orange)
+                                        Text("Unlock Phone & Tap 'Allow'").font(.caption.bold()).foregroundColor(.orange)
                                     } else if dev.adbState.isAuthorizedAndOnline {
                                         if dev.transport == .usb {
                                             Button(discovery.detectedHotspotGateway?.isLikelyPhoneHotspot == true ? "Enable Hotspot Wireless" : "Enable Wi-Fi & Pair") {

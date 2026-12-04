@@ -10,6 +10,7 @@ public enum MirroringError: Error, LocalizedError, Sendable, Equatable {
     case incorrectPairingCode
     case wirelessDebuggingDisabled
     case hotspotADBNotEnabled(gatewayIP: String)
+    case localNetworkPermissionDenied
     case multipleDevicesConnected(count: Int)
     case incompatibleAndroidVersion(detectedVersion: String, requiredMinimum: String)
     case unsupportedCodec(codec: String)
@@ -48,7 +49,9 @@ public enum MirroringError: Error, LocalizedError, Sendable, Equatable {
         case .wirelessDebuggingDisabled:
             return "Wireless Debugging Disabled on Android"
         case .hotspotADBNotEnabled(let gatewayIP):
-            return "Hotspot Detected (\(gatewayIP)), Wireless ADB Not Listening"
+            return "Hotspot Ready (\(gatewayIP)) — Enable Wireless Mode on Phone"
+        case .localNetworkPermissionDenied:
+            return "macOS Local Network Permission Blocked ADB"
         case .multipleDevicesConnected(let count):
             return "Multiple Android Devices Connected (\(count))"
         case .incompatibleAndroidVersion(let detected, let minReq):
@@ -101,7 +104,9 @@ public enum MirroringError: Error, LocalizedError, Sendable, Equatable {
         case .wirelessDebuggingDisabled:
             return "Open Android Settings → Developer options → Wireless debugging, toggle it On, and wait a moment for discovery—or connect via USB to re-enable wireless ADB."
         case .hotspotADBNotEnabled:
-            return "When using your phone's hotspot without external Wi-Fi, Android often hides Wireless Debugging. Plug in USB for 5 seconds and click 'Enable Hotspot Wireless (USB → 5555)' (or toggle Wireless Debugging on if your phone permits it), then unplug and mirror over your hotspot."
+            return "1) Plug in USB → unlock phone → tap 'Allow USB debugging?' → click 'Enable Hotspot Wireless'. OR 2) Turn on Wireless debugging on your phone and enter its port."
+        case .localNetworkPermissionDenied:
+            return "Click 'Reset ADB' or open System Settings → Privacy & Security → Local Network and enable Android Mirroring."
         case .multipleDevicesConnected:
             return "Select the specific Android phone from the Device Picker before connecting."
         case .incompatibleAndroidVersion:

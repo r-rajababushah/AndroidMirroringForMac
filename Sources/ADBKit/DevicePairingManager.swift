@@ -49,6 +49,14 @@ public actor DevicePairingManager {
         let (cleanHost, cleanPort) = try PathValidator.validateHostAndPort(host: host, port: port)
         do {
             _ = try await adb.connect(host: cleanHost, port: cleanPort)
+        } catch let mErr as MirroringError {
+            if case .localNetworkPermissionDenied = mErr {
+                throw mErr
+            }
+            if isHotspot {
+                throw MirroringError.hotspotADBNotEnabled(gatewayIP: cleanHost)
+            }
+            throw mErr
         } catch {
             if isHotspot {
                 throw MirroringError.hotspotADBNotEnabled(gatewayIP: cleanHost)

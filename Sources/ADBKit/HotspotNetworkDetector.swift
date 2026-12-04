@@ -117,8 +117,8 @@ public enum HotspotNetworkDetector {
             }
             let iface = tokens[1].trimmingCharacters(in: CharacterSet(charactersIn: ":"))
             let lower = iface.lowercased()
-            // Skip loopback & cellular carrier data interfaces (rmnet/ccmni/pdp)
-            if lower == "lo" || lower.hasPrefix("rmnet") || lower.hasPrefix("ccmni") || lower.hasPrefix("dummy") {
+            // Skip loopback & cellular carrier data interfaces (rmnet/v4-rmnet/ccmni/pdp)
+            if lower == "lo" || lower.contains("rmnet") || lower.hasPrefix("ccmni") || lower.hasPrefix("dummy") {
                 continue
             }
             let ipWithMask = tokens[inetIndex + 1]

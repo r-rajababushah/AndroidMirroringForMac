@@ -308,6 +308,16 @@ public struct MirroringWindowView: View {
                     Label("Scan", systemImage: "arrow.clockwise")
                 }
                 Button {
+                    Task {
+                        await session.adb.killServer()
+                        await discovery.refreshNow()
+                        session.showToast("ADB daemon restarted")
+                    }
+                } label: {
+                    Label("Reset ADB", systemImage: "bolt.horizontal")
+                }
+                .help("Restart ADB background daemon if USB or Local Network gets stuck")
+                Button {
                     session.showOnboardingSheet = true
                 } label: {
                     Label("Pair Device", systemImage: "plus")
@@ -485,8 +495,34 @@ public struct MirroringWindowView: View {
             Spacer()
 
             if isLive && dev.adbState == .unauthorized {
-                Text("Authorize on Phone").font(.caption).foregroundColor(.orange)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("Action Needed on Phone")
+                        .font(.caption.bold())
+                        .foregroundColor(.orange)
+                    Text("Unlock phone & tap 'Allow USB debugging'")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
             } else {
+                if dev.transport == .usb && dev.adbState.isAuthorizedAndOnline {
+                    Button("Go Wireless") {
+                        Task {
+                            do {
+                                let wireless = try await session.connectionManager.pairingManager.enableWirelessFromUSB(
+                                    usbDevice: dev,
+                                    macHotspotGatewayIP: discovery.detectedHotspotGateway?.gatewayIP
+                                )
+                                deviceStore.upsertPairedDevice(wireless)
+                                await session.connectAndMirror(device: wireless)
+                            } catch let err as MirroringError {
+                                session.showToast("\(err.title) — \(err.recoverySuggestion)")
+                            } catch {
+                                session.showToast(error.localizedDescription)
+                            }
+                        }
+                    }
+                    .help("Enable wireless mirroring (works on Wi-Fi and Phone Hotspot) so you can unplug USB")
+                }
                 Button("Connect") {
                     Task { await session.connectAndMirror(device: dev) }
                 }

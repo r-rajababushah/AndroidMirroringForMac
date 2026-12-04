@@ -166,12 +166,24 @@ public actor ADBManager {
         let adb = try resolveADB()
 
         await diagnostics.log(.info, category: "ADB", "Attempting wireless pairing to \(cleanHost):\(cleanPort)")
-        let result = try await ADBProcessRunner.run(
+        var result = try await ADBProcessRunner.run(
             executableURL: adb.url,
             arguments: ["pair", "\(cleanHost):\(cleanPort)", cleanCode],
             timeoutSeconds: 20
         )
-        let combined = (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+        var combined = (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+        if combined.localizedCaseInsensitiveContains("Operation not permitted") {
+            await killServer()
+            result = try await ADBProcessRunner.run(
+                executableURL: adb.url,
+                arguments: ["pair", "\(cleanHost):\(cleanPort)", cleanCode],
+                timeoutSeconds: 20
+            )
+            combined = (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+            if combined.localizedCaseInsensitiveContains("Operation not permitted") {
+                throw MirroringError.localNetworkPermissionDenied
+            }
+        }
         if result.exitCode != 0 || combined.localizedCaseInsensitiveContains("failed") {
             await diagnostics.log(.warning, category: "ADB", "Pairing failed for \(cleanHost):\(cleanPort): \(combined)")
             throw MirroringError.incorrectPairingCode
@@ -185,12 +197,24 @@ public actor ADBManager {
         let adb = try resolveADB()
 
         await diagnostics.log(.info, category: "ADB", "Connecting to \(cleanHost):\(cleanPort)")
-        let result = try await ADBProcessRunner.run(
+        var result = try await ADBProcessRunner.run(
             executableURL: adb.url,
             arguments: ["connect", "\(cleanHost):\(cleanPort)"],
             timeoutSeconds: 12
         )
-        let combined = (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+        var combined = (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+        if combined.localizedCaseInsensitiveContains("Operation not permitted") {
+            await killServer()
+            result = try await ADBProcessRunner.run(
+                executableURL: adb.url,
+                arguments: ["connect", "\(cleanHost):\(cleanPort)"],
+                timeoutSeconds: 12
+            )
+            combined = (result.stdout + "\n" + result.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+            if combined.localizedCaseInsensitiveContains("Operation not permitted") {
+                throw MirroringError.localNetworkPermissionDenied
+            }
+        }
         if result.exitCode != 0
             || combined.localizedCaseInsensitiveContains("failed to connect")
             || combined.localizedCaseInsensitiveContains("cannot connect")

@@ -1,6 +1,7 @@
 import ADBKit
 import AppKit
 import Combine
+import CompanionBridge
 import Foundation
 import MirroringCore
 import ScrcpyKit
@@ -51,6 +52,7 @@ public final class SessionManager: ObservableObject {
     public let inputManager = RemoteInputManager()
     public let clipboardService: ClipboardSyncService
     public let fileTransferManager: FileTransferManager
+    public let notificationBridge: NotificationBridge
     public let diagnostics: DiagnosticsManager
 
     public weak var canvasView: MirroringCanvasNSView?
@@ -85,6 +87,7 @@ public final class SessionManager: ObservableObject {
         self.metalRenderer = MetalVideoRenderer()
         self.clipboardService = ClipboardSyncService(settingsManager: settingsManager)
         self.fileTransferManager = FileTransferManager(adb: adb, diagnostics: diagnostics)
+        self.notificationBridge = NotificationBridge(settingsManager: settingsManager)
 
         wireCallbacks()
     }
@@ -111,6 +114,18 @@ public final class SessionManager: ObservableObject {
         }
         connectionManager.onShouldTerminateForLock = { [weak self] in
             await self?.disconnect()
+        }
+
+        notificationBridge.onOpenAppFromNotification = { [weak self] packageName in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if self.runState.isMirroring {
+                    self.launchAndroidApp(packageName)
+                } else if let dev = self.lastConnectedDevice ?? self.deviceStore.devices.first {
+                    await self.connectAndMirror(device: dev)
+                    self.launchAndroidApp(packageName)
+                }
+            }
         }
 
         thermalObserver = NotificationCenter.default.addObserver(
@@ -168,6 +183,7 @@ public final class SessionManager: ObservableObject {
                 clipboardService.start(engine: engine)
                 runState = .streamingNative(device: connectedDevice)
                 startTelemetryPolling(for: connectedDevice)
+                Task { _ = await notificationBridge.connectWithSavedKeychainSecret(device: connectedDevice) }
                 // Reduce background discovery polling while actively streaming to save Intel CPU/battery
                 discovery.stopMonitoring()
             } else {
@@ -189,6 +205,9 @@ public final class SessionManager: ObservableObject {
 
     public func disconnect() async {
         await pauseAndStopStream(reason: "User disconnected")
+        if !settingsManager.settings.forwardNotificationsWhenWindowClosed {
+            await notificationBridge.disconnect()
+        }
         connectionManager.markDisconnected()
         runState = .idle
         discovery.startMonitoring()
@@ -359,6 +378,10 @@ public final class SessionManager: ObservableObject {
               let assets = ScrcpyBinaryResolver.resolve() else { return }
         isLoadingApps = true
         defer { isLoadingApps = false }
+        if !notificationBridge.companionAppsWithIcons.isEmpty {
+            self.launchableApps = notificationBridge.companionAppsWithIcons
+            return
+        }
         do {
             let apps = try await AndroidAppService.listLaunchableApps(
                 serial: device.serial,

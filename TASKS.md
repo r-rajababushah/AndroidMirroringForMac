@@ -41,9 +41,9 @@
 - [x] Implement Android App Launcher & Device Dashboard
 
 ## Phase 6 — Optional Kotlin Android Companion
-- [ ] Author Kotlin Android Companion app (`NotificationListenerService`, `LauncherApps`, telemetry, authenticated socket)
-- [ ] Compile & sign `AndroidCompanion.apk` offline
-- [ ] Integrate `CompanionBridge` & `UNUserNotificationCenter` notification forwarding on macOS
+- [x] Author Kotlin Android Companion app (`NotificationListenerService`, `LauncherApps`, telemetry, authenticated socket)
+- [x] Compile & sign `AndroidCompanion.apk` offline
+- [x] Integrate `CompanionBridge` & `UNUserNotificationCenter` notification forwarding on macOS
 
 ## Phase 7 — Quality Assurance & Benchmarking
 - [ ] Complete unit & integration test suites (`MirroringCoreTests`, `ADBKitTests`, `ScrcpyKitTests`, `CompanionBridgeTests`)

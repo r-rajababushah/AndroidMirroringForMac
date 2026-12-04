@@ -189,15 +189,7 @@ public struct SettingsView: View {
     }
 
     private var notificationsTab: some View {
-        Form {
-            Toggle("Forward Android notifications via Companion app", isOn: $settingsManager.settings.notificationsEnabled)
-            Toggle("Receive notifications while mirroring window is closed", isOn: $settingsManager.settings.forwardNotificationsWhenWindowClosed)
-            Toggle("Hide sensitive / OTP notification bodies", isOn: $settingsManager.settings.hideSensitiveNotificationContent)
-            Text("Requires optional AndroidCompanion APK installed and Notification Access explicitly enabled on Android.")
-                .font(.caption)
-                .foregroundColor(.secondary)
-        }
-        .modifier(GroupedFormCompat())
+        NotificationsSettingsTab(session: session, settingsManager: settingsManager)
     }
 
     private var securityTab: some View {
@@ -279,6 +271,104 @@ private struct GroupedFormCompat: ViewModifier {
             content.formStyle(.grouped)
         } else {
             content.padding(14)
+        }
+    }
+}
+
+private struct NotificationsSettingsTab: View {
+    @ObservedObject var session: SessionManager
+    @ObservedObject var settingsManager: SettingsManager
+    @State private var tokenInput = ""
+    @State private var companionStatus: String?
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Form {
+                    Toggle("Forward Android notifications via Companion app", isOn: $settingsManager.settings.notificationsEnabled)
+                    Toggle("Receive notifications while mirroring window is closed", isOn: $settingsManager.settings.forwardNotificationsWhenWindowClosed)
+                    Toggle("Hide sensitive / OTP notification bodies", isOn: $settingsManager.settings.hideSensitiveNotificationContent)
+                }
+                .modifier(GroupedFormCompat())
+
+                GroupBox("Optional Android Companion App") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Circle()
+                                .fill(session.notificationBridge.isCompanionConnected ? Color.green : Color.secondary)
+                                .frame(width: 8, height: 8)
+                            Text(session.notificationBridge.isCompanionConnected ? "Companion Connected & Authenticated" : "Companion Disconnected")
+                                .font(.subheadline.bold())
+                            Spacer()
+                            Button("Install Companion APK") {
+                                installCompanion()
+                            }
+                            .disabled(session.connectionManager.activeDevice == nil)
+                        }
+
+                        HStack {
+                            SecureField("Paste 64-hex token shown in Android Companion app", text: $tokenInput)
+                                .textFieldStyle(.roundedBorder)
+                            Button("Connect Companion") {
+                                connectCompanion()
+                            }
+                            .disabled(session.connectionManager.activeDevice == nil || tokenInput.count < 64)
+                        }
+                        if let companionStatus {
+                            Text(companionStatus).font(.caption).foregroundColor(.secondary)
+                        }
+                    }
+                    .padding(6)
+                }
+
+                if !session.launchableApps.isEmpty {
+                    GroupBox("Per-App Notification Muting") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(session.launchableApps.prefix(20)) { app in
+                                Toggle(app.appName, isOn: Binding(
+                                    get: { !settingsManager.settings.mutedNotificationPackages.contains(app.packageName) },
+                                    set: { enabled in
+                                        if enabled {
+                                            settingsManager.settings.mutedNotificationPackages.remove(app.packageName)
+                                        } else {
+                                            settingsManager.settings.mutedNotificationPackages.insert(app.packageName)
+                                        }
+                                    }
+                                ))
+                            }
+                        }
+                        .padding(6)
+                    }
+                }
+            }
+            .padding(4)
+        }
+    }
+
+    private func installCompanion() {
+        guard let dev = session.connectionManager.activeDevice else { return }
+        companionStatus = "Installing AndroidCompanion.apk…"
+        Task {
+            do {
+                try await session.notificationBridge.client.installCompanion(on: dev.serial)
+                companionStatus = "Installed! Grant Notification Access in Android Companion and paste the 64-hex pairing token."
+            } catch {
+                companionStatus = error.localizedDescription
+            }
+        }
+    }
+
+    private func connectCompanion() {
+        guard let dev = session.connectionManager.activeDevice else { return }
+        companionStatus = "Authenticating Companion…"
+        Task {
+            do {
+                try await session.notificationBridge.connect(device: dev, pairingTokenHex: tokenInput.trimmingCharacters(in: .whitespacesAndNewlines))
+                companionStatus = "Companion authenticated & connected!"
+                tokenInput = ""
+            } catch {
+                companionStatus = error.localizedDescription
+            }
         }
     }
 }

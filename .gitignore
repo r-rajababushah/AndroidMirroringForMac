@@ -1,0 +1,16 @@
+.DS_Store
+.build/
+.swiftpm/
+*.xcworkspace/
+xcuserdata/
+dist/
+*.dmg
+*.app/
+Vendor/scrcpy/*.tar.gz
+Vendor/scrcpy/scrcpy-server-v*
+Vendor/scrcpy/upstream-src/
+Vendor/scrcpy/macos-x86_64/
+AndroidCompanion/build/
+AndroidCompanion/app/build/
+AndroidCompanion/.gradle/
+*.log
